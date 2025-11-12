@@ -1,0 +1,15 @@
+📁 crop_recommendation_system/
+│
+├─ 📄 profiles.json       ← 各作物環境設定
+├─ 📄 config.py           ← 權重設定
+└─ 📄 recommend.py        ← 主程式（你要執行的檔案）
+
+[使用者輸入]
+  ↓
+[recommend.py]
+  ├─ 讀取 config.py 權重
+  ├─ 讀取 profiles.json 作物資料
+  ├─ 套用演算法（梯形得分 + 加權平均 + 信心分數）
+  ↓
+ [WEB]
+  → 顯示 Top-3 作物、總分與信心值、簡短解釋

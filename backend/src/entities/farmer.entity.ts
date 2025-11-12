@@ -1,19 +1,24 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
+import { Crop } from './crop.entity';
+import { Story } from './story.entity';
 
-@Entity('farmers')
+@Entity()
 export class Farmer {
-  @PrimaryGeneratedColumn()
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Column()
+  @Column({ length: 100 })
   name: string;
 
-  @Column({ nullable: true })
-  location: string;
+  @Column({ unique: true })
+  email: string;
 
-  @Column({ nullable: true })
-  contact: string;
+  // 關聯：一個 Farmer 可以有多個 Crop
+  @OneToMany(() => Crop, (crop) => crop.farmer)
+  crops: Crop[];
 
-  @Column({ name: 'password_hash', nullable: true })
-  passwordHash: string;
+  // 關聯：一個 Farmer 可以有多個 Story
+  @OneToMany(() => Story, (story) => story.farmer)
+  stories: Story[];
 }
+

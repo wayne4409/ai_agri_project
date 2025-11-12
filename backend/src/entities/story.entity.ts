@@ -1,19 +1,36 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  CreateDateColumn,
+} from 'typeorm';
+import { Farmer } from './farmer.entity';
+import { Crop } from './crop.entity';
 
-@Entity('stories')
+@Entity()
 export class Story {
-  @PrimaryGeneratedColumn()
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Column({ name: 'crop_id' })
-  cropId: number;
+  @Column({ length: 200 })
+  title: string; // 故事標題，例如："第一週：下種與施肥"
 
   @Column('text')
-  story_text: string;
+  content: string; // 故事內容
 
   @Column({ nullable: true })
-  video_url: string;
+  imageUrl: string; // 相關照片 (可選)
 
-  @Column({ name: 'created_at', default: () => 'CURRENT_TIMESTAMP' })
-  createdAt: Date;
+  @CreateDateColumn()
+  createdAt: Date; // 建立日期
+
+  // 關聯：多個 Story 屬於一個 Farmer
+  @ManyToOne(() => Farmer, (farmer) => farmer.stories, { nullable: false })
+  farmer: Farmer;
+
+  // 關聯：多個 Story 屬於一個 Crop
+  @ManyToOne(() => Crop, (crop) => crop.stories, { nullable: false })
+  crop: Crop;
 }
+

@@ -1,74 +1,124 @@
+# model_service/app.py (已修正 \ua0 錯誤和第 119 行 s 錯誤)
+
+import os
+import sys
+import numpy as np
 from flask import Flask, request, jsonify
-import sys, os
+from flask_cors import CORS # 確保已 pip install Flask-Cors requests
 
+# --- 設定路徑 ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODELS_DIR = os.path.join(BASE_DIR, "models")
-sys.path.append(MODELS_DIR)
+CROP_RECOMMEND_V2_DIR = os.path.join(BASE_DIR, "crop_recommend_v2")
+sys.path.append(CROP_RECOMMEND_V2_DIR) # 讓 python 找得到 crop_recommend_v2
 
+# --- 載入 V3 混合推薦 (專家系統 + LLM) ---
+try:
+    # 1. 載入專家系統
+    from recommend import load_profiles, evaluate_crop
+    # 註：CROP_V2_WEIGHTS 導入了，但 V3 版的 evaluate_crop() 不再需要它作為參數
+    from config import WEIGHTS as CROP_V2_WEIGHTS
+    
+    profiles_path = os.path.join(CROP_RECOMMEND_V2_DIR, "profiles.json")
+    CROP_V2_PROFILES = load_profiles(profiles_path)
+    print(f"[INFO] 成功載入 V2 專家推薦系統，共 {len(CROP_V2_PROFILES)} 種作物。")
+    EXPERT_SYSTEM_AVAILABLE = True
+except Exception as e:
+    print(f"[ERROR] 載入 V2 專家推薦模組時發生錯誤: {e}")
+    EXPERT_SYSTEM_AVAILABLE = False
+
+try:
+    # 2. 載入 Ollama LLM 模組
+    from llm_ollama_crop import ai_crop_suggestion
+    print("[INFO] 成功載入 V3 Ollama LLM 模組。")
+    LLM_AVAILABLE = True
+except ImportError as e:
+    print(f"[ERROR] 無法載入 V3 Ollama LLM 模組: {e}")
+    print("[ERROR] 請確認 llm_ollama_crop.py 存在於 crop_recommend_v2 資料夾中")
+    LLM_AVAILABLE = False
+except Exception as e:
+    print(f"[ERROR] 載入 V3 Ollama LLM 模組時發生未知錯誤: {e}")
+    LLM_AVAILABLE = False
+
+
+# --- Flask App 初始化 ---
 app = Flask(__name__)
+CORS(app) # 允許跨域請求
 
-# ====== 作物推薦：KNN / 決策樹 ======
-# 依你的檔案命名調整 import；若是 knn_predict.py 就改那個檔名
-try:
-    from crop_recommend.knn import knn_recommend
-except Exception as e:
-    knn_recommend = None
-    print("[WARN] knn_recommend not available:", e)
+# --- API 路由 ---
 
-# 我們會新增這支 decision_tree_predict.py（見下一步）
-try:
-    from crop_recommend.decision_tree_predict import decision_tree_recommend
-except Exception as e:
-    decision_tree_recommend = None
-    print("[WARN] decision_tree_recommend not available:", e)
+@app.route("/")
+def hello():
+    return jsonify({
+        "message": "AI Agri Model Service (V3 Hybrid Recommend)",
+        "expert_system_status": "Available" if EXPERT_SYSTEM_AVAILABLE else "Failed",
+        "llm_system_status": "Available" if LLM_AVAILABLE else "Failed",
+    })
 
-def _ranges_to_10_features(temp, hum, rain, ph, sun):
-    """把五組(min,max) 轉成 10 維（中心＋半寬），與你的訓練特徵對齊"""
-    t_c = (temp[0]+temp[1])/2; t_w = (temp[1]-temp[0])/2
-    h_c = (hum[0]+hum[1])/2;   h_w = (hum[1]-hum[0])/2
-    r_c = (rain[0]+rain[1])/2; r_w = (rain[1]-rain[0])/2
-    p_c = (ph[0]+ph[1])/2;     p_w = (ph[1]-ph[0])/2
-    s_c = (sun[0]+sun[1])/2;   s_w = (sun[1]-sun[0])/2
-    return [t_c, h_c, r_c, p_c, s_c, t_w, h_w, r_w, p_w, s_w]
-
+# --- V3 混合推薦 API ---
 @app.route("/predict/crop", methods=["POST"])
 def predict_crop():
-    """
-    body 範例：
-    {
-      "temperature_range":[20,28],
-      "humidity_range":[60,80],
-      "rainfall_range":[80,160],
-      "ph_range":[6.0,7.0],
-      "sunlight_range":[6,9]
-    }
-    """
+    if not EXPERT_SYSTEM_AVAILABLE and not LLM_AVAILABLE:
+        return jsonify({"error": "作物推薦系統未啟用"}), 500
+
     try:
         data = request.get_json(force=True) or {}
-        temp = tuple(data.get("temperature_range", [20, 28]))
-        hum  = tuple(data.get("humidity_range",    [60, 80]))
-        rain = tuple(data.get("rainfall_range",    [80, 160]))
-        ph   = tuple(data.get("ph_range",          [6.0, 7.0]))
-        sun  = tuple(data.get("sunlight_range",    [6, 9]))
+        
+        # 建立環境輸入字典，允許空值 (None)
+        # 我們將 None 轉換為 np.nan，因為 V2 專家系統的 recommend.py 是這樣處理的
+        env = {
+            "soil_moisture": data.get("soil_moisture"),
+            "ec": data.get("ec"),
+            "air_humidity": data.get("air_humidity"),
+            "rainfall": data.get("rainfall")
+        }
+        
+        # 建立一個傳遞給 V2 專家系統的版本 (None -> np.nan)
+        env_v2_expert = {
+            k: float(v) if v is not None else np.nan 
+            for k, v in env.items()
+        }
+        
+        # 建立一個傳遞給 LLM 的版本 (移除 None 值，使其更簡潔)
+        env_v3_llm = {
+            k: v for k, v in env.items() if v is not None
+        }
 
-        # 傳遞五組範圍給各模型（建議模型內部再轉 10 維）
-        out = {}
-        if knn_recommend:
-            out["knn_recommend"] = knn_recommend(temp, hum, rain, ph, sun)
-        if decision_tree_recommend:
-            out["decision_tree_recommend"] = decision_tree_recommend(temp, hum, rain, ph, sun)
+        # --- 1. 執行專家系統 ---
+        expert_results = []
+        if EXPERT_SYSTEM_AVAILABLE:
+            try:
+                # ✅ [已修正] 移除 CROP_V2_WEIGHTS 參數，V3 的 evaluate_crop 只需要 2 個參數
+                results = [evaluate_crop(env_v2_expert, crop) for crop in CROP_V2_PROFILES]
+                results.sort(key=lambda x: x["score"], reverse=True)
+                expert_results = results[:3] # 取前 3 名
+            except Exception as e:
+                print(f"[ERROR] V2 專家系統執行失敗: {e}")
+                expert_results = [] # 即使失敗也繼續執行 LLM
 
-        if not out:
-            return jsonify({"error": "No crop recommenders available"}), 500
+        # --- 2. 執行 LLM (Ollama) ---
+        llm_suggestion = []
+        if LLM_AVAILABLE:
+            try:
+                # 只有在使用者至少提供一個參數時才呼叫 LLM
+                if len(env_v3_llm) > 0:
+                    llm_suggestion = ai_crop_suggestion(env_v3_llm)
+                else:
+                    llm_suggestion = [{"name": "AI 助理", "reason": "請至少提供一項環境數據，以便我為您分析。"}]
+            except Exception as e:
+                print(f"[ERROR] V3 LLM 系統執行失敗: {e}")
+                llm_suggestion = [{"name": "AI 助理錯誤", "reason": f"無法連接 Ollama 服務: {e}"}]
 
-        return jsonify(out), 200
+        # --- 3. 組合並回傳結果 ---
+        return jsonify({
+            "expert_system": expert_results,
+            "llm_suggestion": llm_suggestion
+        }), 200
+        
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-# （可選）其他模型，例如 Prophet / RL，可用同樣方式擴增：
-# /predict/price, /predict/irrigation ...
+        app.logger.error(f"預測時發生錯誤: {e}")
+        # ✅ [已修正] 移除上一版不小心留下的 's'
+        return jsonify({"error": f"預測時發生錯誤: {e}"}), 400
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=5000, debug=True)

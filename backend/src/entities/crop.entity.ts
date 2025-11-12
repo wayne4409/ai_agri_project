@@ -1,25 +1,24 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany } from 'typeorm';
+import { Farmer } from './farmer.entity';
+import { Story } from './story.entity';
 
-@Entity('crops')
+@Entity()
 export class Crop {
-  @PrimaryGeneratedColumn()
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ length: 100 })
+  name: string; // 例如: "玉女番茄 (批號 2024-S1)"
 
   @Column()
-  name: string;
+  description: string;
 
-  @Column({ name: 'farmer_id' })
-  farmerId: number;
+  // 關聯：多個 Crop 屬於一個 Farmer
+  @ManyToOne(() => Farmer, (farmer) => farmer.crops, { nullable: false })
+  farmer: Farmer;
 
-  @Column({ nullable: true })
-  planting_date: Date;
-
-  @Column({ nullable: true })
-  harvest_date: Date;
-
-  @Column({ nullable: true })
-  method: string;
-
-  @Column({ nullable: true })
-  image_url: string;
+  // 關聯：一個 Crop 可以有多個 Story (種植紀錄)
+  @OneToMany(() => Story, (story) => story.crop)
+  stories: Story[];
 }
+
