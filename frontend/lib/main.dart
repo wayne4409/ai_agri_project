@@ -7,6 +7,7 @@ import 'pages/recommend_page.dart';
 import 'pages/price_page.dart';
 import 'pages/consumer_story.dart';
 import 'pages/farmer_admin_page.dart';
+import 'pages/irrigation_page.dart'; // ✅ [新增] 導入灌溉頁面
 
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -26,7 +27,6 @@ class App extends StatelessWidget {
         GoRoute(
           path: '/story/:id',
           builder: (ctx, st) =>
-              // ✅ 這裡的 'ConsumerStory' 現在可以被正確找到了
               ConsumerStory(id: st.pathParameters['id'] ?? 'error-no-id'),
         ),
 
@@ -54,7 +54,16 @@ class App extends StatelessWidget {
                 ),
               ],
             ),
-            // ✅ 分支 2: 農民管理
+            // ✅ [新增] 分支 2: 灌溉決策
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/irrigation', // ✅ 新路徑
+                  builder: (context, state) => const IrrigationPage(), // ✅ 新頁面
+                ),
+              ],
+            ),
+            // ✅ [修改] 分支 3: 農民管理
             StatefulShellBranch(
               routes: [
                 GoRoute(
@@ -103,4 +112,3 @@ class App extends StatelessWidget {
     );
   }
 }
-

@@ -1,14 +1,24 @@
+// frontend/lib/services/api_service.dart (已更新)
+
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'dart:math'; // 用於模擬數據
 
 class ApiService {
   // 您的 NestJS 服務器地址
   static const String baseUrl = 'http://localhost:3000/api';
 
+  // --- 統一的錯誤處理 ---
+  static Exception _handleError(http.Response resp) {
+    try {
+      final error = jsonDecode(utf8.decode(resp.bodyBytes));
+      return Exception('伺服器錯誤: ${error['message'] ?? resp.body}');
+    } catch (e) {
+      return Exception('伺服器錯誤 (${resp.statusCode}): ${resp.body}');
+    }
+  }
+
   // --- 作物推薦 API (V3 - 混合系統) ---
   static Future<Map<String, dynamic>> getCropRecommendations({
-    // ✅ 接受可為空 (nullable) 的 double
     double? soil_moisture,
     double? ec,
     double? air_humidity,
@@ -18,7 +28,6 @@ class ApiService {
       Uri.parse('$baseUrl/crop/recommend'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        // ✅ 會正確地將 null 值傳遞
         'soil_moisture': soil_moisture,
         'ec': ec,
         'air_humidity': air_humidity,
@@ -30,51 +39,81 @@ class ApiService {
       final data = jsonDecode(utf8.decode(resp.bodyBytes)); // 處理中文亂碼
       return data;
     } else {
-       try {
-         final error = jsonDecode(utf8.decode(resp.bodyBytes)); // 處理中文亂碼
-         throw Exception('伺服器錯誤: ${error['message'] ?? resp.body}');
-      } catch(e) {
-         throw Exception('伺服器錯誤 (${resp.statusCode}): ${resp.body}');
-      }
+      throw _handleError(resp);
     }
   }
 
-  // --- 價格預測 API (保持模擬資料) ---
-  static Future<Map<String, dynamic>> getPricePrediction({
+  // --- 價格預測 API：獲取作物列表 ---
+  static Future<List<String>> getAvailablePriceCrops() async {
+    final resp = await http.get(
+      Uri.parse('$baseUrl/crop/prices'),
+      headers: {'Content-Type': 'application/json'},
+    );
+
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      final crops = (data['available_crops'] as List).cast<String>();
+      return crops;
+    } else {
+      throw _handleError(resp);
+    }
+  }
+
+  // --- 價格預測 API：獲取真實預測資料 ---
+  static Future<Map<String, dynamic>> getPriceForecast({
     required String cropName,
   }) async {
-    // 模擬網路延遲
-    await Future.delayed(const Duration(seconds: 1));
+    final uri = Uri.parse('$baseUrl/crop/prices')
+        .replace(queryParameters: {'crop': cropName});
 
-    // 產生 30 天的模擬數據 (使用 sin 函數)
-    final Random rand = Random();
-    final List<String> dates = [];
-    final List<double> prices = [];
-    double basePrice = 50.0;
-    
-    // 根據作物名稱給一個不同的基礎價格
-    switch(cropName) {
-      case '玉米': basePrice = 70.0; break;
-      case '高麗菜': basePrice = 40.0; break;
-      case '番茄': basePrice = 90.0; break;
-      default: basePrice = 60.0;
-    }
+    final resp = await http.get(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+    );
 
-    for (int i = 0; i < 30; i++) {
-      final date = DateTime.now().add(Duration(days: i));
-      dates.add('${date.month.toString().padLeft(2,'0')}/${date.day.toString().padLeft(2,'0')}');
-      
-      // 模擬價格波動
-      double price = basePrice + (sin(i * 0.5) * 15) + (rand.nextDouble() * 5);
-      prices.add(price.clamp(20, 150)); // 確保價格在 20-150 之間
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      return data;
+    } else {
+      throw _handleError(resp);
     }
-    
-    return {
-      'dates': dates,
-      'prices': prices,
-    };
   }
 
+  // --- ✅ [新增] V3 灌溉決策 API ---
+  static Future<Map<String, dynamic>> getIrrigationAdvice({
+    // DTO 中的所有 9 個欄位
+    required String cropId,
+    required double soilMoisture,
+    required double ec,
+    required String soilType,
+    required double airHumidity,
+    required double rainfall,
+    required double area,
+    required double temperature,
+    required String growthStage,
+  }) async {
+    final resp = await http.post(
+      Uri.parse('$baseUrl/crop/irrigation'), // 呼叫 /api/crop/irrigation
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'crop_id': cropId,
+        'soil_moisture': soilMoisture,
+        'ec': ec,
+        'soil_type': soilType,
+        'air_humidity': airHumidity,
+        'rainfall': rainfall,
+        'area': area,
+        'temperature': temperature,
+        'growth_stage': growthStage,
+      }),
+    );
+
+    if (resp.statusCode == 200) {
+      return jsonDecode(utf8.decode(resp.bodyBytes));
+    } else {
+      throw _handleError(resp);
+    }
+  }
 
   // --- 產銷履歷 API (保持不變) ---
   static Future<Map<String, dynamic>> createStory({
@@ -96,15 +135,11 @@ class ApiService {
       }),
     );
 
-    if (resp.statusCode == 201) { // 201 Created
+    if (resp.statusCode == 201) {
+      // 201 Created
       return jsonDecode(utf8.decode(resp.bodyBytes));
     } else {
-       try {
-         final error = jsonDecode(utf8.decode(resp.bodyBytes));
-         throw Exception('伺服器錯誤: ${error['message'] ?? resp.body}');
-      } catch(e) {
-         throw Exception('伺服器錯誤 (${resp.statusCode}): ${resp.body}');
-      }
+      throw _handleError(resp);
     }
   }
 
@@ -116,12 +151,7 @@ class ApiService {
     if (resp.statusCode == 200) {
       return jsonDecode(utf8.decode(resp.bodyBytes));
     } else {
-       try {
-         final error = jsonDecode(utf8.decode(resp.bodyBytes));
-         throw Exception('伺服器錯誤: ${error['message'] ?? resp.body}');
-      } catch(e) {
-         throw Exception('伺服器錯誤 (${resp.statusCode}): ${resp.body}');
-      }
+      throw _handleError(resp);
     }
   }
 }

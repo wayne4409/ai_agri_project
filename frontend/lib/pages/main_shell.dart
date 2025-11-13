@@ -25,7 +25,7 @@ class MainShell extends StatelessWidget {
         onTap: _onItemTapped,
         selectedItemColor: Colors.green.shade800,
         unselectedItemColor: Colors.grey.shade600,
-        // ✅ 加入第三個 Tab
+        // ✅ [修改] 加入第四個 Tab
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.eco_outlined),
@@ -37,7 +37,13 @@ class MainShell extends StatelessWidget {
             activeIcon: Icon(Icons.trending_up),
             label: '價格預測',
           ),
-          BottomNavigationBarItem( // ✅ 新增的 Tab
+          // ✅ [新增] 灌溉決策 Tab
+          BottomNavigationBarItem(
+            icon: Icon(Icons.water_drop_outlined),
+            activeIcon: Icon(Icons.water_drop),
+            label: '灌溉決策',
+          ),
+          BottomNavigationBarItem(
             icon: Icon(Icons.admin_panel_settings_outlined),
             activeIcon: Icon(Icons.admin_panel_settings),
             label: '農民管理',
@@ -47,4 +53,3 @@ class MainShell extends StatelessWidget {
     );
   }
 }
-
