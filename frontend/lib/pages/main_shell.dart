@@ -43,11 +43,6 @@ class MainShell extends StatelessWidget {
             activeIcon: Icon(Icons.water_drop),
             label: '灌溉決策',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.admin_panel_settings_outlined),
-            activeIcon: Icon(Icons.admin_panel_settings),
-            label: '農民管理',
-          ),
         ],
       ),
     );

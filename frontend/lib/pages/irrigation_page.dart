@@ -21,9 +21,9 @@ class _IrrigationPageState extends State<IrrigationPage> {
   final _rainfallC = TextEditingController();
   final _areaC = TextEditingController();
   final _temperatureC = TextEditingController();
+  final _cropController = TextEditingController();
 
   // --- Dropdown Selections ---
-  String? _selectedCropId;
   String? _selectedSoilType;
   String? _selectedGrowthStage;
 
@@ -32,13 +32,12 @@ class _IrrigationPageState extends State<IrrigationPage> {
   Map<String, dynamic>? _apiResponse;
   String? _apiError;
 
-  // --- Dropdown Options (來自您的 crops_data.py) ---
   final Map<String, String> _cropOptions = {
     'tomato': '番茄',
-    'cucumber': '小黃瓜',
-    'pepper': '甜椒',
+    'cucumber': '小黃瓜/胡瓜',
+    'pepper': '甜椒/彩椒',
     'eggplant': '茄子',
-    'lettuce': '萵苣',
+    'lettuce': '萵苣/生菜',
     'cabbage': '高麗菜',
     'bokchoy': '青江菜',
     'spinach': '菠菜',
@@ -100,58 +99,130 @@ class _IrrigationPageState extends State<IrrigationPage> {
     _rainfallC.dispose();
     _areaC.dispose();
     _temperatureC.dispose();
+    _cropController.dispose();
     super.dispose();
   }
 
+  Map<String, dynamic> _formatLlmOnlyResponse(Map<String, dynamic> llmResult) {
+    // llmResult 格式: { "times_per_day": ..., "notes": ... }
+    
+    final area = double.tryParse(_areaC.text) ?? 1.0; 
+    final times = (llmResult['times_per_day'] as int?) ?? 1;
+    final morning = (llmResult['morning_cc_per_m2'] as int?) ?? 0;
+    final evening = (llmResult['evening_cc_per_m2'] as int?) ?? 0;
+    // 修正：如果 morning + evening 是 0，給一個合理的基礎值，避免除以零
+    final totalPerM2 = (morning + evening) > 0 ? (morning + evening).toDouble() : 150.0;
+    // 修正：如果 times 是 0，至少設為 1，避免除以零
+    final safeTimes = times > 0 ? times : 1;
+
+    return {
+      // 模擬「融合」卡片的資料
+      'fused_recommendation': {
+        '融合說明': llmResult['notes'] ?? 'LLM 提供了通用建議。',
+        '最終每日總水量(cc)': (totalPerM2 * area * safeTimes).round(),
+        '最終每次水量(cc)': (totalPerM2 * area).round(),
+        '最終次數': safeTimes,
+        '肥料指數': "N/A", // LLM-only 無法計算
+      },
+      // 模擬其他系統
+      'schedule': [], // LLM-only 不產生排程
+      'expert_system': {'詳細建議': '未使用專家系統 (作物未在資料庫中)'},
+      'llm_system': llmResult,
+    };
+  }
+
   Future<void> _getIrrigationAdvice() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
+  if (!_formKey.currentState!.validate()) {
+    return;
+  }
+
+  setState(() {
+    _isLoading = true;
+    _apiResponse = null;
+    _apiError = null;
+  });
+
+  try {
+    // --- 步驟 1: 反向查找作物 ID ---
+    String userInput = _cropController.text.trim();
+    String? foundKey;
+
+    // 遍歷 _cropOptions
+    for (var entry in _cropOptions.entries) {
+      // 檢查 1: 使用者輸入的英文 key (例如 "tomato")
+      if (entry.key.toLowerCase() == userInput.toLowerCase()) {
+        foundKey = entry.key;
+        break;
+      }
+      // 檢查 2: 使用者輸入的中文 value (例如 "番茄" 或 "小黃瓜/胡瓜")
+      if (entry.value == userInput) {
+        foundKey = entry.key;
+        break;
+      }
+    }
+
+    // --- 步驟 2: 核心邏輯 (雙軌制) ---
+
+    // 獲取所有其他輸入值 (用 '!' 是因為 validate() 已檢查非空)
+    final soilMoisture = double.parse(_soilMoistureC.text);
+    final ec = double.parse(_ecC.text);
+    final soilType = _selectedSoilType!;
+    final airHumidity = double.parse(_airHumidityC.text);
+    final rainfall = double.parse(_rainfallC.text);
+    final area = double.parse(_areaC.text);
+    final temperature = double.parse(_temperatureC.text);
+    final growthStage = _selectedGrowthStage!;
+
+    Map<String, dynamic> data;
+
+    if (foundKey != null) {
+      // --- 軌道 1: 找到了 (呼叫完整版 API) ---
+      debugPrint("作物 $foundKey 在資料庫中，執行完整推薦...");
+      data = await ApiService.getIrrigationAdvice(
+        cropId: foundKey, // 傳送英文 ID
+        soilMoisture: soilMoisture,
+        ec: ec,
+        soilType: soilType,
+        airHumidity: airHumidity,
+        rainfall: rainfall,
+        area: area,
+        temperature: temperature,
+        growthStage: growthStage,
+      );
+    } else {
+      // --- 軌道 2: 沒找到 (呼叫 LLM-Only API) ---
+      debugPrint("作物 $userInput 未在資料庫中，執行 LLM-Only 推薦...");
+
+      final llmResult = await ApiService.getLlmOnlyAdvice(
+        cropName: userInput, // 傳送使用者輸入的原始名稱
+        soilMoisture: soilMoisture,
+        ec: ec,
+        soilType: soilType,
+        airHumidity: airHumidity,
+        rainfall: rainfall,
+        area: area,
+        temperature: temperature,
+        growthStage: growthStage,
+      );
+
+      // 將 LLM-Only 的回傳格式化，以匹配 UI 顯示
+      data = _formatLlmOnlyResponse(llmResult);
     }
 
     setState(() {
-      _isLoading = true;
-      _apiResponse = null;
-      _apiError = null;
+      _apiResponse = data;
     });
 
-    try {
-      final inputs = {
-        'crop_id': _selectedCropId!,
-        'soil_moisture': double.parse(_soilMoistureC.text),
-        'ec': double.parse(_ecC.text),
-        'soil_type': _selectedSoilType!,
-        'air_humidity': double.parse(_airHumidityC.text),
-        'rainfall': double.parse(_rainfallC.text),
-        'area': double.parse(_areaC.text),
-        'temperature': double.parse(_temperatureC.text),
-        'growth_stage': _selectedGrowthStage!,
-      };
-
-      final data = await ApiService.getIrrigationAdvice(
-        cropId: inputs['crop_id'] as String,
-        soilMoisture: inputs['soil_moisture'] as double,
-        ec: inputs['ec'] as double,
-        soilType: inputs['soil_type'] as String,
-        airHumidity: inputs['air_humidity'] as double,
-        rainfall: inputs['rainfall'] as double,
-        area: inputs['area'] as double,
-        temperature: inputs['temperature'] as double,
-        growthStage: inputs['growth_stage'] as String,
-      );
-
-      setState(() {
-        _apiResponse = data;
-      });
-    } catch (e) {
-      setState(() {
-        _apiError = "建議獲取失敗: $e";
-      });
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
+  } catch (e) {
+    setState(() {
+      _apiError = "建議獲取失敗: $e";
+    });
+  } finally {
+    setState(() {
+      _isLoading = false;
+    });
   }
+}
 
   @override
   Widget build(BuildContext context) {
@@ -209,12 +280,21 @@ class _IrrigationPageState extends State<IrrigationPage> {
                 mainAxisSpacing: 16,
                 children: [
                   // 使用修正後的 _buildDropdown 方法
-                  _buildDropdown(
-                    options: _cropOptions,
-                    label: '作物',
-                    icon: Icons.grass_outlined,
-                    onChanged: (val) => setState(() => _selectedCropId = val),
-                  ),
+                  // ✅ 貼上這個新的 TextFormField
+TextFormField(
+  controller: _cropController,
+  decoration: const InputDecoration(
+    labelText: '作物名稱',
+    hintText: '請輸入中文名稱 (例如: 茄子)', // <-- ✏️ 修改這裡
+    prefixIcon: Icon(Icons.grass_outlined),
+  ),
+  validator: (value) {
+    if (value == null || value.isEmpty) {
+      return '此欄位為必填';
+    }
+    return null;
+  },
+),
                   _buildDropdown(
                     options: _soilTypeOptions,
                     label: '土壤類型',

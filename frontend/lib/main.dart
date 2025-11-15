@@ -5,8 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'pages/main_shell.dart';
 import 'pages/recommend_page.dart';
 import 'pages/price_page.dart';
-import 'pages/consumer_story.dart';
-import 'pages/farmer_admin_page.dart';
 import 'pages/irrigation_page.dart'; // ✅ [新增] 導入灌溉頁面
 
 
@@ -23,12 +21,6 @@ class App extends StatelessWidget {
       navigatorKey: _rootNavigatorKey,
       initialLocation: '/recommend',
       routes: [
-        // ✅ 獨立的故事頁面路由
-        GoRoute(
-          path: '/story/:id',
-          builder: (ctx, st) =>
-              ConsumerStory(id: st.pathParameters['id'] ?? 'error-no-id'),
-        ),
 
         // 分頁導覽外殼
         StatefulShellRoute.indexedStack(
@@ -60,15 +52,6 @@ class App extends StatelessWidget {
                 GoRoute(
                   path: '/irrigation', // ✅ 新路徑
                   builder: (context, state) => const IrrigationPage(), // ✅ 新頁面
-                ),
-              ],
-            ),
-            // ✅ [修改] 分支 3: 農民管理
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/admin',
-                  builder: (context, state) => const FarmerAdminPage(),
                 ),
               ],
             ),

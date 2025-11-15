@@ -45,4 +45,15 @@ export class CropController {
     // 呼叫 service 中的新函式
     return this.cropService.getIrrigationAdvice(body);
   }
+  @Post('llm-only-advice')
+  @HttpCode(200)
+  async getLlmOnlyAdvice(@Body() dto: IrrigationAdviceDto) {
+    // 這裡的 dto.crop_id 內容會是 "超級茄子"
+    try {
+      return await this.cropService.getLlmOnlyAdvice(dto);
+    } catch (error) {
+      // 服務層拋出的錯誤會在這裡被捕獲
+      throw error;
+    }
+  }
 }

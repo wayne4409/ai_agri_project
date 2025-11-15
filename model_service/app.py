@@ -9,6 +9,7 @@ from flask_cors import CORS
 import joblib 
 import xgboost
 from datetime import timedelta, datetime # ✅ [新增] 導入 datetime
+from irrigation.llm_ollama import suggest_general_irrigation_with_llm, suggest_irrigation_with_llm
 
 # --- 設定路徑 ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -338,7 +339,33 @@ def predict_irrigation():
     except Exception as e:
         app.logger.error(f"灌溉決策時發生錯誤: {e}", exc_info=True)
         return jsonify({"error": f"預測時發生錯誤: {e}"}), 500
+    
+    
+@app.route('/llm-only-advice', methods=['POST'])
+def llm_only_advice():
+    try:
+        # 獲取與 /irrigation 相同的 DTO
+        inputs = request.json
+        
+        # 檢查必要欄位 (可選，但推薦)
+        required_keys = ['crop_id', 'soil_moisture', 'ec', 'soil_type', 'air_humidity', 
+                         'rainfall', 'area', 'temperature', 'growth_stage']
+        if not all(key in inputs for key in required_keys):
+            return jsonify({"message": "缺少必要欄位"}), 400
 
+        # 直接呼叫新的 LLM 通用函數
+        # 注意：inputs['crop_id'] 此時是 "超級茄子" 之類的名稱
+        llm_result = suggest_general_irrigation_with_llm(inputs)
+        
+        if llm_result.get("times_per_day", 0) == 0:
+             # 如果 LLM 失敗了
+             return jsonify({"message": llm_result["notes"]}), 500
+
+        # 成功，直接回傳 LLM 的 JSON 結果
+        return jsonify(llm_result), 200
+
+    except Exception as e:
+        return jsonify({"message": f"LLM-Only 服務錯誤: {e}"}), 500
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)

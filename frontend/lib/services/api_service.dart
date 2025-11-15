@@ -114,41 +114,37 @@ class ApiService {
       throw _handleError(resp);
     }
   }
-
-  // --- 產銷履歷 API (保持不變) ---
-  static Future<Map<String, dynamic>> createStory({
-    required String title,
-    required String content,
-    String? imageUrl,
-    required String farmerId,
-    required String cropId,
+  static Future<Map<String, dynamic>> getLlmOnlyAdvice({
+    // 這裡我們傳遞 cropName
+    required String cropName,
+    required double soilMoisture,
+    required double ec,
+    required String soilType,
+    required double airHumidity,
+    required double rainfall,
+    required double area,
+    required double temperature,
+    required String growthStage,
   }) async {
+    // 呼叫 NestJS 的新端點
     final resp = await http.post(
-      Uri.parse('$baseUrl/stories'), // 呼叫 /api/stories
+      Uri.parse('$baseUrl/crop/llm-only-advice'), 
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
-        'title': title,
-        'content': content,
-        'imageUrl': imageUrl,
-        'farmerId': farmerId,
-        'cropId': cropId,
+        'crop_id': cropName, // 後端 DTO 欄位名稱是 'crop_id'
+        'soil_moisture': soilMoisture,
+        'ec': ec,
+        'soil_type': soilType,
+        'air_humidity': airHumidity,
+        'rainfall': rainfall,
+        'area': area,
+        'temperature': temperature,
+        'growth_stage': growthStage,
       }),
     );
 
-    if (resp.statusCode == 201) {
-      // 201 Created
-      return jsonDecode(utf8.decode(resp.bodyBytes));
-    } else {
-      throw _handleError(resp);
-    }
-  }
-
-  static Future<Map<String, dynamic>> getStoryById(String id) async {
-    final resp = await http.get(
-      Uri.parse('$baseUrl/stories/$id'), // 呼叫 /api/stories/UUID
-    );
-
     if (resp.statusCode == 200) {
+      // { "times_per_day": ..., "morning_cc_per_m2": ..., "notes": ... }
       return jsonDecode(utf8.decode(resp.bodyBytes));
     } else {
       throw _handleError(resp);

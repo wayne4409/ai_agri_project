@@ -1,6 +1,8 @@
 // backend/src/crop/crop.service.ts (已更新)
 
 import {
+  HttpException, // ⬅️ [新增]
+  HttpStatus,    // ⬅️ [新增]
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -53,6 +55,29 @@ export class CropService implements OnModuleInit {
     // 直接將驗證過的 DTO 轉發給 Flask
     return this._callFlaskApiPost('/predict/irrigation', body);
   }
+  async getLlmOnlyAdvice(dto: IrrigationAdviceDto): Promise<any> {
+    try {
+      const flaskUrl = 'http://127.0.0.1:5000/llm-only-advice';
+      
+      // [修正 1] 應為 this.http (來自 constructor)
+      // [修正 2] 改用 firstValueFrom 以符合您檔案中其他函式的風格
+      const { data } = await firstValueFrom(
+        this.http.post(flaskUrl, dto)
+      );
+      
+      return data; // 直接回傳 Flask 回傳的 JSON
+
+    } catch (error) {
+      this.logger.error(`LLM-Only 服務失敗: ${error.message}`, error.stack);
+      
+      // [修正 3] 由於步驟 1 已 import，這裡現在可以正常運作
+      throw new HttpException( 
+        `模型服務 (LLM-Only) 呼叫失敗: ${error.message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
 
   // --- 私有輔助函式 ---
 
